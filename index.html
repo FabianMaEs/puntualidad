@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light dark">
+  <title>Puntualidad · Analizador de Asistencia</title>
+  <link rel="stylesheet" href="styles.css">
+  <script defer src="https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js"></script>
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <div class="page">
+    <header class="header">
+      <div class="header-main">
+        <p id="header-eyebrow" class="eyebrow">Analizador local · 100% en tu navegador</p>
+        <h1 class="title">Estadísticas de Asistencia</h1>
+        <p id="header-meta" class="header-meta">Sube tu reporte PDF para detectar fechas, retardos, rachas y horas extra.</p>
+      </div>
+      <div class="header-side">
+        <div id="schedule-pills" class="schedule-pills" aria-label="Horarios configurados"></div>
+        <div class="header-actions">
+          <button id="btn-upload-pdf" type="button" class="btn btn-primary">Subir PDF</button>
+          <button id="btn-open-config" type="button" class="btn">Horarios y descansos</button>
+        </div>
+      </div>
+    </header>
+
+    <input id="pdf-file-input" class="visually-hidden" type="file" accept=".pdf,application/pdf">
+    <input id="vacations-file-input" class="visually-hidden" type="file" accept=".txt,text/plain">
+
+    <section id="upload-section" class="upload-card" aria-labelledby="upload-title">
+      <div id="dropzone" class="upload-zone" tabindex="0" role="button" aria-label="Seleccionar o arrastrar reporte PDF de asistencia">
+        <h2 id="upload-title" class="upload-title">Arrastra aquí tu reporte PDF</h2>
+        <p class="upload-hint">Se procesa directamente en tu dispositivo con PDF.js; ningún archivo se sube a servidores externos. Compatible con registros en formato <code>DD/MM/YYYY HH:MM</code>.</p>
+        <button id="dropzone-btn" type="button" class="btn btn-primary">Seleccionar archivo PDF</button>
+      </div>
+      <p id="upload-status" class="upload-status" aria-live="polite"></p>
+    </section>
+
+    <main id="dashboard-root" class="dashboard-root" hidden>
+      <nav class="filter-bar" aria-label="Filtros de periodo">
+        <div id="period-filter-group" class="filter-group" role="group" aria-label="Seleccionar tramo o periodo"></div>
+      </nav>
+
+      <section aria-labelledby="heading-kpis">
+        <h2 id="heading-kpis" class="section-heading">Resumen</h2>
+        <div class="kpi-grid">
+          <article class="card kpi-card">
+            <p class="kpi-label">Índice de puntualidad</p>
+            <p id="kpi-score" class="kpi-value">—</p>
+            <p id="kpi-score-sub" class="kpi-sub">—</p>
+          </article>
+          <article class="card kpi-card">
+            <p class="kpi-label">Días a tiempo</p>
+            <p id="kpi-ontime" class="kpi-value">—</p>
+            <p id="kpi-ontime-sub" class="kpi-sub">—</p>
+          </article>
+          <article class="card kpi-card">
+            <p class="kpi-label">Desviación media entrada</p>
+            <p id="kpi-delta" class="kpi-value">—</p>
+            <p id="kpi-delta-sub" class="kpi-sub">—</p>
+          </article>
+          <article class="card kpi-card">
+            <p class="kpi-label">Retardos</p>
+            <p id="kpi-late" class="kpi-value">—</p>
+            <p id="kpi-late-sub" class="kpi-sub">—</p>
+          </article>
+          <article class="card kpi-card">
+            <p class="kpi-label">Jornada promedio</p>
+            <p id="kpi-workday" class="kpi-value">—</p>
+            <p id="kpi-workday-sub" class="kpi-sub">—</p>
+          </article>
+          <article class="card kpi-card">
+            <p class="kpi-label">Racha máxima a tiempo</p>
+            <p id="kpi-streak" class="kpi-value">—</p>
+            <p id="kpi-streak-sub" class="kpi-sub">—</p>
+          </article>
+        </div>
+      </section>
+
+      <section id="comparison-section" aria-labelledby="heading-comparison" hidden>
+        <h2 id="heading-comparison" class="section-heading">Comparativa por horario</h2>
+        <div id="comparison-grid" class="comparison-grid"></div>
+      </section>
+
+      <section aria-labelledby="heading-charts">
+        <h2 id="heading-charts" class="section-heading">Gráficas</h2>
+        <div class="charts-grid">
+          <article class="card chart-card chart-card--wide">
+            <header class="chart-header">
+              <h3 class="chart-title">Evolución de llegada vs horario (min)</h3>
+              <p class="chart-subtitle">Desviación diaria relativa al turno vigente y media móvil de 10 días</p>
+            </header>
+            <div class="chart-stage chart-stage--tall">
+              <canvas id="chart-timeline" role="img" aria-label="Gráfica de evolución diaria de llegada respecto al horario vigente"></canvas>
+            </div>
+          </article>
+
+          <article class="card chart-card">
+            <header class="chart-header">
+              <h3 class="chart-title">Puntualidad mensual</h3>
+              <p class="chart-subtitle">Días a tiempo vs retardos por mes</p>
+            </header>
+            <div class="chart-stage">
+              <canvas id="chart-monthly" role="img" aria-label="Gráfica mensual de días a tiempo y retardos"></canvas>
+            </div>
+          </article>
+
+          <article class="card chart-card">
+            <header class="chart-header">
+              <h3 class="chart-title">Promedio por día de la semana</h3>
+              <p class="chart-subtitle">Minutos respecto a la hora de entrada</p>
+            </header>
+            <div class="chart-stage">
+              <canvas id="chart-weekday" role="img" aria-label="Gráfica de desviación promedio de llegada por día laboral"></canvas>
+            </div>
+          </article>
+
+          <article class="card chart-card">
+            <header class="chart-header">
+              <h3 class="chart-title">Puntualidad y gravedad de retardos</h3>
+              <p class="chart-subtitle">A tiempo, tolerancia y niveles de retardo</p>
+            </header>
+            <div class="chart-stage">
+              <canvas id="chart-distribution" role="img" aria-label="Gráfica de pastel de días a tiempo, dentro de tolerancia y gravedad de retardos"></canvas>
+            </div>
+          </article>
+
+          <article class="card chart-card">
+            <header class="chart-header">
+              <h3 class="chart-title">Jornada promedio y horas extra mensuales</h3>
+              <p class="chart-subtitle">Duración diaria promedio y horas completas adicionales después de la salida</p>
+            </header>
+            <div class="chart-stage">
+              <canvas id="chart-workday" role="img" aria-label="Gráfica mixta de jornada promedio y horas extra mensuales"></canvas>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <section aria-labelledby="heading-details">
+        <h2 id="heading-details" class="section-heading">Observaciones y extremos</h2>
+        <div class="alerts-grid">
+          <article class="card">
+            <h3 class="chart-title">Diagnóstico y marcas extremas</h3>
+            <ul id="feedback-list" class="feedback-list"></ul>
+            <ul class="detail-list">
+              <li>
+                <span class="detail-label">Llegada más temprana (vs turno)</span>
+                <span id="detail-early-rel" class="detail-value">—</span>
+              </li>
+              <li>
+                <span class="detail-label">Llegada más tarde (vs turno)</span>
+                <span id="detail-late-rel" class="detail-value">—</span>
+              </li>
+              <li>
+                <span class="detail-label">Jornada más larga</span>
+                <span id="detail-max-workday" class="detail-value">—</span>
+              </li>
+              <li>
+                <span class="detail-label">Horario medio real (entrada → salida)</span>
+                <span id="detail-avg-clock" class="detail-value">—</span>
+              </li>
+              <li>
+                <span class="detail-label">Tiempo total acumulado</span>
+                <span id="detail-total-hours" class="detail-value">—</span>
+              </li>
+            </ul>
+          </article>
+
+          <article class="card">
+            <div class="card-title-row">
+              <h3 class="chart-title">Alertas de registro</h3>
+              <button id="btn-edit-vacations" type="button" class="btn btn-sm">Editar descansos</button>
+            </div>
+            <ul class="detail-list">
+              <li>
+                <span class="detail-label">Registros incompletos (1 huella)</span>
+                <span id="count-incomplete" class="detail-value">0</span>
+              </li>
+            </ul>
+            <div id="incomplete-chips" class="chip-list"></div>
+
+            <ul class="detail-list">
+              <li>
+                <span class="detail-label">Días hábiles sin registro (excl. descansos)</span>
+                <span id="count-missing" class="detail-value">0</span>
+              </li>
+            </ul>
+            <div id="missing-chips" class="chip-list"></div>
+          </article>
+        </div>
+      </section>
+
+      <section class="table-section" aria-labelledby="heading-table">
+        <div class="table-controls">
+          <h2 id="heading-table" class="section-heading">Detalle diario</h2>
+          <div class="table-inputs">
+            <input id="table-search" class="search-input" type="search" placeholder="Buscar fecha, día o estado..." aria-label="Buscar en registros diarios">
+            <select id="status-filter" class="status-select" aria-label="Filtrar por estado">
+              <option value="all">Todos los estados</option>
+              <option value="A tiempo">A tiempo</option>
+              <option value="Retardo">Retardo</option>
+              <option value="Incompleto">Incompleto</option>
+            </select>
+            <p id="table-count" class="table-count">Mostrando 0 días</p>
+          </div>
+        </div>
+
+        <div tabindex="0" role="region" aria-labelledby="records-table-caption" class="table-wrapper">
+          <table>
+            <caption id="records-table-caption">Registro diario de asistencias</caption>
+            <thead>
+              <tr>
+                <th scope="col">Fecha</th>
+                <th scope="col">Día</th>
+                <th scope="col">Horario</th>
+                <th scope="col">Entrada</th>
+                <th scope="col">Salida</th>
+                <th scope="col">Diferencia</th>
+                <th scope="col">Jornada</th>
+                <th scope="col">Estado</th>
+              </tr>
+            </thead>
+            <tbody id="records-tbody"></tbody>
+          </table>
+          <p id="table-empty" class="empty-state is-hidden">No hay registros que coincidan con el filtro.</p>
+        </div>
+      </section>
+    </main>
+
+    <footer class="footer-note">
+      Procesamiento local en navegador · Configuración guardada en este dispositivo
+    </footer>
+  </div>
+
+  <dialog id="config-dialog" class="config-dialog" closedby="any" aria-labelledby="config-dialog-title">
+    <form id="config-form" method="dialog" class="dialog-form">
+      <header class="dialog-header">
+        <h1 id="config-dialog-title" class="dialog-title">Horarios y periodos de descanso</h1>
+        <button type="submit" value="cancel" formnovalidate class="btn btn-ghost btn-sm" aria-label="Cerrar">Cerrar</button>
+      </header>
+
+      <div class="dialog-body">
+        <section class="config-section">
+          <h2 class="config-heading">Tolerancia de entrada</h2>
+          <div class="field-row">
+            <label class="field-label">
+              Minutos de tolerancia
+              <input id="cfg-tolerance" class="field-input" type="number" min="0" max="60" step="1" required autofocus>
+            </label>
+            <p class="config-help">Hasta estos minutos después de tu entrada cuenta como <strong>Tolerancia</strong>; un minuto más cuenta como <strong>Retardo</strong>.</p>
+          </div>
+        </section>
+
+        <section class="config-section">
+          <div class="config-section-head">
+            <h2 class="config-heading">Horarios</h2>
+            <button id="cfg-add-schedule" type="button" class="btn btn-sm">+ Añadir cambio de horario</button>
+          </div>
+          <p class="config-help">El horario base aplica desde el inicio del PDF. Añade cambios con su fecha de inicio si cambiaste de turno.</p>
+          <div id="cfg-schedules-list" class="schedule-list"></div>
+        </section>
+
+        <section class="config-section">
+          <div class="config-section-head">
+            <h2 class="config-heading">Vacaciones y días de descanso</h2>
+            <button id="cfg-import-vac" type="button" class="btn btn-sm">Importar .txt</button>
+          </div>
+          <p class="config-help">Un día por línea (<code>DD/MM/YYYY</code>) o rango (<code>DD/MM/YYYY-DD/MM/YYYY</code>). Se excluyen de las faltas.</p>
+          <div class="field-row">
+            <label class="field-label">
+              Desde
+              <input id="cfg-vac-start" class="field-input" type="date">
+            </label>
+            <label class="field-label">
+              Hasta (opcional)
+              <input id="cfg-vac-end" class="field-input" type="date">
+            </label>
+            <button id="cfg-add-vac-range" type="button" class="btn btn-sm">Agregar descanso</button>
+          </div>
+          <textarea id="cfg-vacations" class="vacations-textarea" rows="6" placeholder="# Ejemplos:&#10;16/09/2026&#10;20/04/2026-03/05/2026"></textarea>
+        </section>
+      </div>
+
+      <footer class="dialog-footer">
+        <button id="cfg-reset" type="button" class="btn btn-danger-text btn-sm">Restablecer</button>
+        <div class="dialog-footer-actions">
+          <button type="submit" value="cancel" formnovalidate class="btn">Cancelar</button>
+          <button type="submit" value="save" class="btn btn-primary">Guardar y aplicar</button>
+        </div>
+      </footer>
+    </form>
+  </dialog>
+</body>
+</html>
