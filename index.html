@@ -266,9 +266,12 @@
         <section class="config-section">
           <div class="config-section-head">
             <h2 class="config-heading">Vacaciones y días de descanso</h2>
-            <button id="cfg-import-vac" type="button" class="btn btn-sm">Importar .txt</button>
+            <div class="config-head-actions">
+              <button id="cfg-import-vac" type="button" class="btn btn-sm">Importar .txt</button>
+              <button id="cfg-clear-vacations" type="button" class="btn btn-danger-text btn-sm">Eliminar todos</button>
+            </div>
           </div>
-          <p class="config-help">Un día por línea (<code>DD/MM/YYYY</code>) o rango (<code>DD/MM/YYYY-DD/MM/YYYY</code>). Se excluyen de las faltas.</p>
+          <p class="config-help">Añade días sueltos o periodos de descanso, o importa un <code>.txt</code>. Se excluyen de las faltas.</p>
           <div class="field-row">
             <label class="field-label">
               Desde
@@ -280,7 +283,9 @@
             </label>
             <button id="cfg-add-vac-range" type="button" class="btn btn-sm">Agregar descanso</button>
           </div>
-          <textarea id="cfg-vacations" class="vacations-textarea" rows="6" placeholder="# Ejemplos:&#10;16/09/2026&#10;20/04/2026-03/05/2026"></textarea>
+          <p id="cfg-vacations-summary" class="vacation-summary">0 registros</p>
+          <ul id="cfg-vacations-list" class="vacation-list" aria-label="Días y periodos de descanso configurados"></ul>
+          <p id="cfg-vacations-empty" class="vacation-empty" hidden>No hay días de descanso configurados.</p>
         </section>
       </div>
 

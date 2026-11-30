@@ -4,7 +4,9 @@ import {
   analyzeAttendanceText,
   computePeriodSummary,
   extractTextFromPdfBuffer,
+  extractVacationEntries,
   parseSchedules,
+  parseVacationsText,
 } from "./parser.js";
 
 const STORAGE_KEY = "puntualidad_config_v1";
@@ -12,6 +14,8 @@ const DIAS_SEMANA_LAB = DIAS_SEMANA.slice(0, 5);
 
 const state = {
   config: loadConfig(),
+  defaultVacationsText: "",
+  modalVacationEntries: [],
   lastParsedPdf: null,
   report: null,
   activePeriod: "all",
@@ -25,15 +29,25 @@ function cloneDefaultConfig() {
   return {
     toleranciaMin: DEFAULT_CONFIG.toleranciaMin,
     horarios: DEFAULT_CONFIG.horarios.map((h) => ({ ...h })),
-    vacacionesText: DEFAULT_CONFIG.vacacionesText,
+    vacacionesText: state?.defaultVacationsText || DEFAULT_CONFIG.vacacionesText,
+    vacacionesCustomized: false,
   };
 }
 
 function loadConfig() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return cloneDefaultConfig();
+    if (!raw) {
+      return {
+        toleranciaMin: DEFAULT_CONFIG.toleranciaMin,
+        horarios: DEFAULT_CONFIG.horarios.map((h) => ({ ...h })),
+        vacacionesText: DEFAULT_CONFIG.vacacionesText,
+        vacacionesCustomized: false,
+      };
+    }
     const parsed = JSON.parse(raw);
+    const vacText =
+      typeof parsed.vacacionesText === "string" ? parsed.vacacionesText : "";
     return {
       toleranciaMin: Number.isFinite(Number(parsed.toleranciaMin))
         ? Math.max(0, Number(parsed.toleranciaMin))
@@ -45,12 +59,17 @@ function loadConfig() {
               entrada: h.entrada || "08:00",
               salida: h.salida || "15:30",
             }))
-          : cloneDefaultConfig().horarios,
-      vacacionesText:
-        typeof parsed.vacacionesText === "string" ? parsed.vacacionesText : "",
+          : DEFAULT_CONFIG.horarios.map((h) => ({ ...h })),
+      vacacionesText: vacText,
+      vacacionesCustomized: Boolean(parsed.vacacionesCustomized) || Boolean(vacText.trim()),
     };
   } catch {
-    return cloneDefaultConfig();
+    return {
+      toleranciaMin: DEFAULT_CONFIG.toleranciaMin,
+      horarios: DEFAULT_CONFIG.horarios.map((h) => ({ ...h })),
+      vacacionesText: DEFAULT_CONFIG.vacacionesText,
+      vacacionesCustomized: false,
+    };
   }
 }
 
@@ -994,6 +1013,7 @@ async function handlePdfFile(file) {
   if (!file) return;
   setUploadStatus(`Abriendo ${file.name}...`);
   try {
+    await defaultVacationsPromise;
     const buffer = await file.arrayBuffer();
     const { text, totalPages } = await extractTextFromPdfBuffer(
       buffer,
@@ -1105,14 +1125,76 @@ function createScheduleRowElement(sched, isBase, onRemove) {
   return row;
 }
 
+function renderModalVacationsList() {
+  const listEl = document.getElementById("cfg-vacations-list");
+  const emptyEl = document.getElementById("cfg-vacations-empty");
+  const summaryEl = document.getElementById("cfg-vacations-summary");
+  const clearBtn = document.getElementById("cfg-clear-vacations");
+  if (!listEl || !emptyEl || !summaryEl) return;
+
+  const entries = state.modalVacationEntries;
+  const rawJoined = entries.map((e) => e.raw).join("\n");
+  const uniqueDays = parseVacationsText(rawJoined).size;
+
+  summaryEl.textContent = `${entries.length} ${
+    entries.length === 1 ? "registro" : "registros"
+  } · ${uniqueDays} ${uniqueDays === 1 ? "día excluido" : "días excluidos"}`;
+
+  if (clearBtn) {
+    clearBtn.disabled = entries.length === 0;
+  }
+
+  listEl.hidden = entries.length === 0;
+  emptyEl.hidden = entries.length > 0;
+  listEl.replaceChildren();
+
+  const fragment = document.createDocumentFragment();
+  entries.forEach((entry, idx) => {
+    const li = document.createElement("li");
+    li.className = "vacation-item";
+
+    const meta = document.createElement("div");
+    meta.className = "vacation-item-meta";
+
+    const dateSpan = document.createElement("span");
+    dateSpan.className = "vacation-item-date";
+    dateSpan.textContent = entry.label;
+
+    const daysSpan = document.createElement("span");
+    daysSpan.className = "vacation-item-days";
+    daysSpan.textContent = `(${entry.daysCount} ${
+      entry.daysCount === 1 ? "día" : "días"
+    })`;
+
+    meta.append(dateSpan, daysSpan);
+
+    const delBtn = document.createElement("button");
+    delBtn.type = "button";
+    delBtn.className = "btn btn-danger-text btn-sm";
+    delBtn.textContent = "Quitar";
+    delBtn.setAttribute("aria-label", `Eliminar descanso ${entry.label}`);
+    delBtn.addEventListener("click", () => {
+      state.modalVacationEntries.splice(idx, 1);
+      renderModalVacationsList();
+    });
+
+    li.append(meta, delBtn);
+    fragment.appendChild(li);
+  });
+
+  listEl.appendChild(fragment);
+}
+
 function populateConfigModal(configToShow) {
   const tolInput = document.getElementById("cfg-tolerance");
   const schedList = document.getElementById("cfg-schedules-list");
-  const vacArea = document.getElementById("cfg-vacations");
-  if (!tolInput || !schedList || !vacArea) return;
+  if (!tolInput || !schedList) return;
 
   tolInput.value = String(configToShow.toleranciaMin ?? 10);
-  vacArea.value = configToShow.vacacionesText || "";
+  state.modalVacationEntries = extractVacationEntries(
+    configToShow.vacacionesText || ""
+  );
+  renderModalVacationsList();
 
   schedList.replaceChildren();
   const normalized = parseSchedules(configToShow.horarios);
@@ -1125,7 +1207,7 @@ function populateConfigModal(configToShow) {
 function readConfigFromModal() {
   const tolVal = Number(document.getElementById("cfg-tolerance")?.value);
   const toleranciaMin = Number.isFinite(tolVal) ? Math.max(0, tolVal) : 10;
-  const vacText = document.getElementById("cfg-vacations")?.value || "";
+  const vacText = state.modalVacationEntries.map((e) => e.raw).join("\n");
 
   const rows = [...document.querySelectorAll("#cfg-schedules-list .schedule-row")];
   const horarios = rows.map((row, idx) => {
@@ -1149,6 +1231,7 @@ function readConfigFromModal() {
     toleranciaMin,
     horarios: sorted,
     vacacionesText: vacText,
+    vacacionesCustomized: true,
   };
 }
 
@@ -1253,15 +1336,20 @@ function initEventListeners() {
   document.getElementById("cfg-add-vac-range")?.addEventListener("click", () => {
     const startEl = document.getElementById("cfg-vac-start");
     const endEl = document.getElementById("cfg-vac-end");
-    const vacArea = document.getElementById("cfg-vacations");
-    if (!startEl?.value || !vacArea) return;
+    if (!startEl?.value) return;
 
     const startDmy = isoToDmy(startEl.value);
     const endDmy = endEl?.value ? isoToDmy(endEl.value) : "";
-    const entry = endDmy && endEl.value >= startEl.value ? `${startDmy}-${endDmy}` : startDmy;
+    const entry =
+      endDmy && endEl.value >= startEl.value ? `${startDmy}-${endDmy}` : startDmy;
 
-    const current = vacArea.value.trim();
-    vacArea.value = current ? `${current}\n${entry}` : entry;
+    const combined = [
+      ...state.modalVacationEntries.map((e) => e.raw),
+      entry,
+    ].join("\n");
+    state.modalVacationEntries = extractVacationEntries(combined);
+    renderModalVacationsList();
+
     startEl.value = "";
     if (endEl) endEl.value = "";
   });
@@ -1275,10 +1363,17 @@ function initEventListeners() {
     e.target.value = "";
     if (!file) return;
     const txt = await file.text();
-    const vacArea = document.getElementById("cfg-vacations");
-    if (vacArea) {
-      vacArea.value = txt;
-    }
+    const combined = [
+      ...state.modalVacationEntries.map((item) => item.raw),
+      txt,
+    ].join("\n");
+    state.modalVacationEntries = extractVacationEntries(combined);
+    renderModalVacationsList();
+  });
+
+  document.getElementById("cfg-clear-vacations")?.addEventListener("click", () => {
+    state.modalVacationEntries = [];
+    renderModalVacationsList();
   });
 
   document.getElementById("cfg-reset")?.addEventListener("click", () => {
@@ -1309,6 +1404,31 @@ function initEventListeners() {
     }
   });
 }
+
+async function loadDefaultVacations() {
+  try {
+    const res = await fetch("./vacaciones.txt", { cache: "no-cache" });
+    if (!res.ok) return;
+    const txt = await res.text();
+    state.defaultVacationsText = txt;
+    if (!state.config.vacacionesCustomized && !state.config.vacacionesText.trim()) {
+      state.config.vacacionesText = txt;
+      renderHeaderMeta();
+      if (state.lastParsedPdf) {
+        recomputeFromCurrentPdf();
+      }
+      const dialog = document.getElementById("config-dialog");
+      if (dialog?.open && !state.modalVacationEntries.length) {
+        state.modalVacationEntries = extractVacationEntries(txt);
+        renderModalVacationsList();
+      }
+    }
+  } catch {
+    // Ignore offline or file:// fetch restrictions
+  }
+}
+
+const defaultVacationsPromise = loadDefaultVacations();
 
 initDialogSupport();
 initEventListeners();

@@ -1,0 +1,33 @@
+# Archivo de Configuración de Vacaciones y Días Festivos
+# 
+# Escribe aquí los días que no trabajas (vacaciones, días no laborables o puentes)
+# para que no aparezcan reportados como "Días laborables sin registro" (faltas).
+#
+# Formato:
+# - Líneas que inicien con '#' son comentarios y serán ignoradas.
+# - Días individuales: DD/MM/YYYY
+# - Rangos de días: DD/MM/YYYY al DD/MM/YYYY   (o usando un guión '-')
+#
+# Ejemplos:
+
+# Días festivos individuales
+# 05/02/2026
+# 01/01/2026
+
+# Periodo de vacaciones de diciembre/enero
+# 18/12/2026 al 05/01/2027
+
+# 2025
+
+07/07/2025-20/07/2025
+15/08/2025
+16/09/2025
+17/11/2025
+12/12/2025
+16/12/2025-04/01/2026
+02/02/2026
+16/03/2026
+02/04/2026
+03/04/2026
+20/04/2026-03/05/2026
+06/07/2026-19/07/2026

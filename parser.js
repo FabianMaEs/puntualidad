@@ -118,32 +118,61 @@ function buildDateInfoFromUtc(utcMs) {
   };
 }
 
+const VACATION_RANGE_RE =
+  /^(\d{2}[/-]\d{2}[/-]\d{4}|\d{4}-\d{2}-\d{2})\s*(?:al|to|-)\s*(\d{2}[/-]\d{2}[/-]\d{4}|\d{4}-\d{2}-\d{2})$/i;
+
+function parseVacationLine(rawLine) {
+  const line = rawLine.trim();
+  if (!line || line.startsWith("#")) return null;
+
+  const rangeMatch = line.match(VACATION_RANGE_RE);
+  if (rangeMatch) {
+    const start = parseDateToken(rangeMatch[1]);
+    const end = parseDateToken(rangeMatch[2]);
+    if (!start || !end || start.utcMs > end.utcMs) return null;
+    return { start, end };
+  }
+
+  const single = parseDateToken(line);
+  if (!single) return null;
+  return { start: single, end: single };
+}
+
+export function extractVacationEntries(text) {
+  if (!text) return [];
+  const entriesByRaw = new Map();
+
+  for (const rawLine of text.split(/\r?\n/)) {
+    const parsed = parseVacationLine(rawLine);
+    if (!parsed) continue;
+    const { start, end } = parsed;
+    const isSingle = start.iso === end.iso;
+    const raw = isSingle ? start.ddmmyyyy : `${start.ddmmyyyy}-${end.ddmmyyyy}`;
+    if (entriesByRaw.has(raw)) continue;
+
+    entriesByRaw.set(raw, {
+      raw,
+      label: isSingle ? start.ddmmyyyy : `${start.ddmmyyyy} – ${end.ddmmyyyy}`,
+      startIso: start.iso,
+      endIso: end.iso,
+      daysCount: Math.round((end.utcMs - start.utcMs) / DAY_MS) + 1,
+    });
+  }
+
+  return [...entriesByRaw.values()].sort(
+    (a, b) => a.startIso.localeCompare(b.startIso) || a.endIso.localeCompare(b.endIso)
+  );
+}
+
 export function parseVacationsText(text) {
   const vacations = new Set();
   if (!text) return vacations;
 
-  const lines = text.split(/\r?\n/);
-  const rangeRe =
-    /^(\d{2}[/-]\d{2}[/-]\d{4}|\d{4}-\d{2}-\d{2})\s*(?:al|to|-)\s*(\d{2}[/-]\d{2}[/-]\d{4}|\d{4}-\d{2}-\d{2})$/i;
-
-  for (const rawLine of lines) {
-    const line = rawLine.trim();
-    if (!line || line.startsWith("#")) continue;
-
-    const rangeMatch = line.match(rangeRe);
-    if (rangeMatch) {
-      const start = parseDateToken(rangeMatch[1]);
-      const end = parseDateToken(rangeMatch[2]);
-      if (start && end && start.utcMs <= end.utcMs) {
-        for (let ms = start.utcMs; ms <= end.utcMs; ms += DAY_MS) {
-          vacations.add(buildDateInfoFromUtc(ms).ddmmyyyy);
-        }
-      }
-    } else {
-      const single = parseDateToken(line);
-      if (single) {
-        vacations.add(single.ddmmyyyy);
-      }
+  for (const rawLine of text.split(/\r?\n/)) {
+    const parsed = parseVacationLine(rawLine);
+    if (!parsed) continue;
+    for (let ms = parsed.start.utcMs; ms <= parsed.end.utcMs; ms += DAY_MS) {
+      vacations.add(buildDateInfoFromUtc(ms).ddmmyyyy);
     }
   }
   return vacations;
